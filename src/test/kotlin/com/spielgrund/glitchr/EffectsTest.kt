@@ -55,7 +55,7 @@ class EffectsTest {
             // Flow starts at 0 % offset on purpose: first the direction is drawn, then the picture moves;
             // the color correction, the transform and the tunnel transform start neutral, every change is the user's;
             // most time effects have nothing to work with without an animation
-            if (effect.id !in setOf("flow", "colorcorrect", "curves", "transform", "colorcompressor", "tunneltransform", "morph", "spheretransform") && effect !is com.spielgrund.glitchr.effects.TimeEffect) assertFalse(a.data.contentEquals(src.data), "${effect.name} changes nothing")
+            if (effect.id !in setOf("flow", "colorcorrect", "curves", "transform", "colorcompressor", "tunneltransform", "morph", "spheretransform", "puppet") && effect !is com.spielgrund.glitchr.effects.TimeEffect) assertFalse(a.data.contentEquals(src.data), "${effect.name} changes nothing")
             ImageIO.write(a.toImage(), "png", File(outDir, "${effect.id}.png"))
         }
     }
@@ -64,7 +64,7 @@ class EffectsTest {
     fun `every effect sits in exactly one category`() {
         val ids = Effects.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size, "duplicate: ${ids.groupBy { it }.filter { it.value.size > 1 }.keys}")
-        assertEquals(116, ids.size)
+        assertEquals(120, ids.size)
         for (category in Effects.categories) assertFalse(category.effects.isEmpty(), category.name)
     }
 
@@ -77,8 +77,8 @@ class EffectsTest {
 
     @Test
     fun `jpeg corruption still decodes`() {
-        val effect = Effects.byId("jpeg")
-        val values = effect.defaults().apply { put("corrupt", 60); put("quality", 30) }
+        val effect = Effects.byId("codec")
+        val values = effect.defaults().apply { put("codec", 0); put("errors", 60); put("quality", 30) }
         val out = effect.apply(src, Values(values), 3L)
         assertEquals(src.data.size, out.data.size)
         ImageIO.write(out.toImage(), "png", File(outDir, "jpeg-corrupt.png"))

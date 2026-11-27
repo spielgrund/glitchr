@@ -135,13 +135,13 @@ class EffectCategory(val name: String, val effects: List<Effect>)
 /** All available effects, grouped and in menu order: the groups and the effects in them alphabetical. */
 object Effects {
     val categories: List<EffectCategory> = listOf(
-        EffectCategory("Glitch", listOf(PixelSort, PixelBleed, PixelStretch, JpegArtifacts, Datamosh, BlockGlitch, Bitcrush, RgbDistort, SliceShift, SlitScan, Scanner)),
-        EffectCategory("Distort & Repeat", listOf(Offset, Transform, Grid, Tiling, BreakOpen, Shatter, Displace, Flow, FlowSmooth, Turbulence, Twist, Polar, Tunnel, TunnelTransform, Sphere, Kaleidoscope, WaterReflection, Feedback, BlobEcho, Surf, Uzumaki, Morph, RisingPixels, PixelRain, SphereTransform, Flag, MonsterWave, FlatSphere)),
+        EffectCategory("Glitch", listOf(PixelSort, PixelBleed, PixelStretch, DepthSort, Codec, Datamosh, BlockGlitch, Bitcrush, RgbDistort, SliceShift, SlitScan, Scanner)),
+        EffectCategory("Distort & Repeat", listOf(Offset, Transform, Grid, Tiling, BreakOpen, Shatter, Displace, Flow, FlowSmooth, Turbulence, Twist, Polar, Tunnel, TunnelTransform, Sphere, Kaleidoscope, WaterReflection, Feedback, BlobEcho, Surf, Uzumaki, Morph, RisingPixels, PixelRain, SphereTransform, Flag, MonsterWave, FlatSphere, Puppet)),
         EffectCategory("Color & Sharpness", listOf(ColorCorrect, CurvesEffect, ColorCompressor, SoftLightStack, Ramp, LabColor, PaletteTransfer, ReduceColors, Dither, Filler, Blur, Sharpen, MinMax, Grain, Glow, LightStreaks, LightRays, LightLeaks, DropShadow, H264Prep, Mp4Preview)),
         EffectCategory("Keying", listOf(LumaKey, ColorKey, FindKey)),
-        EffectCategory("Growth & Simulation", listOf(Grow, Horns, Bubbles, DiffGrowth, Erosion, ErosionFast, InkFill, Bleed)),
+        EffectCategory("Growth & Simulation", listOf(Grow, Horns, Bubbles, DiffGrowth, Erosion, ErosionFast, ErosionFlow, InkFill, Bleed)),
         EffectCategory("Patterns & Generative", listOf(NoiseField, ColorPattern, Geometric, MoireFilter, Generative, GridModules, Characters, CarsonType, Ridgelines, Particles, UvTexture, FeverDream, StickerFace)),
-        EffectCategory("Material & Optics", listOf(Glass, Metal, Hologram, Lens, BlackHole, Television, Fire, Fireflies, FreezeOver, Luminescence, GalaxySkin, Slime, ThinFilm)),
+        EffectCategory("Material & Optics", listOf(Glass, Metal, Hologram, Lens, BlackHole, Television, Fire, Fireflies, FreezeOver, Luminescence, GalaxySkin, Liquid, Slime, ThinFilm)),
         EffectCategory("Depth (2.5D)", listOf(ZMap, Fog, Wiggle, Dolly, DepthBlur)),
         EffectCategory("Time", listOf(TimeFeedback, TimeBlend, TimeDifference, TimeDisplace, RgbTimeSplit, BlockTimeGlitch, Stutter, TimeGrid, Persistence, OnionSkin, Flicker, Beat, MotionDatamosh, MotionBlur)),
     ).map { c -> EffectCategory(c.name, c.effects.sortedBy { menuOrder(it.name) }) }.sortedBy { menuOrder(it.name) }
@@ -187,6 +187,25 @@ interface FrameInput {
 
     /** The animation's tempo in beats per minute. */
     val bpm: Double get() = 120.0
+}
+
+/**
+ * An effect whose canvas points (see [Param.Points]) can be posed: while [posing], the canvas shows and
+ * drags every point at its posed place – its resting place plus an offset kept in two sliders (in
+ * hundredths of a percent of the canvas width and height), so the pose can be animated with keyframes.
+ */
+interface PosablePoints {
+    /** The key of the points that are posed. */
+    val pointsKey: String
+
+    /** Whether dragging poses the points (instead of placing them). */
+    fun posing(values: Map<String, Int>): Boolean
+
+    /** The sliders holding point [index]'s offset across and down, or null for points without them. */
+    fun offsetKeys(index: Int): Pair<String, String>?
+
+    /** A choice that shows the sliders of one point: set to the point being dragged; null if there is none. */
+    val pointChoiceKey: String? get() = null
 }
 
 /**

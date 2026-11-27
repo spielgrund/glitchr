@@ -113,6 +113,7 @@ class LayerList(
                 MaskMode.LINEAR -> add("◐ Gradient")
                 MaskMode.RADIAL -> add("◐ Radial")
                 MaskMode.NOISE -> add("◐ Noise")
+                MaskMode.BEZIER -> add("◐ Curves")
             }
         }.joinToString("  ")
         if (info.isNotEmpty()) row.add(JLabel(info).apply {

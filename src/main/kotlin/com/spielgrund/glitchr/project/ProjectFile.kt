@@ -18,6 +18,8 @@ import com.spielgrund.glitchr.model.Layer
 import com.spielgrund.glitchr.model.LayerMemento
 import com.spielgrund.glitchr.model.MaskBreakup
 import com.spielgrund.glitchr.model.MaskMemento
+import com.spielgrund.glitchr.model.BezierNode
+import com.spielgrund.glitchr.model.BezierPath
 import com.spielgrund.glitchr.model.MaskMode
 import com.spielgrund.glitchr.model.ScatterStyle
 import com.spielgrund.glitchr.model.RelPoint
@@ -210,7 +212,13 @@ private data class MaskDto(
     val runLength: Int = 40,
     val noiseMoving: Boolean = false,
     val noiseSeed: Long = 1L,
+    val paths: List<BezierPathDto> = emptyList(),
+    val feather: Int = 0,
+    val expand: Int = 0,
 )
+
+/** A Bézier path: every node as [x, y, inX, inY, outX, outY], relative to the mask's rectangle. */
+private data class BezierPathDto(val nodes: List<List<Double>> = emptyList(), val closed: Boolean = false, val subtract: Boolean = false)
 
 private fun LayerMemento.toDto(maskPath: String?, imagePath: String?): LayerDto {
     val maskDto = MaskDto(
@@ -230,6 +238,9 @@ private fun LayerMemento.toDto(maskPath: String?, imagePath: String?): LayerDto 
         runLength = mask.breakup.runLength,
         noiseMoving = mask.breakup.moving,
         noiseSeed = mask.breakup.seed,
+        paths = mask.paths.map { path -> BezierPathDto(path.nodes.map { listOf(it.x, it.y, it.inX, it.inY, it.outX, it.outY) }, path.closed, path.subtract) },
+        feather = mask.feather,
+        expand = mask.expand,
     )
     return when (this) {
         is EffectMemento -> LayerDto(
@@ -287,6 +298,14 @@ private fun LayerDto.plainMemento(painted: PaintedMask?, image: (String) -> Pixe
             moving = mask.noiseMoving,
             seed = mask.noiseSeed,
         ),
+        paths = mask.paths.map { path ->
+            BezierPath(path.nodes.filter { it.size >= 2 }.map { n ->
+                fun at(i: Int, fallback: Double) = n.getOrNull(i) ?: fallback
+                BezierNode(n[0], n[1], at(2, n[0]), at(3, n[1]), at(4, n[0]), at(5, n[1]))
+            }, path.closed, path.subtract)
+        }.filter { it.nodes.isNotEmpty() },
+        feather = mask.feather.coerceAtLeast(0),
+        expand = mask.expand,
     )
     if (type == "image") {
         return ImageMemento(

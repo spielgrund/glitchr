@@ -480,7 +480,8 @@ object Model3D : Effect("model3d", "3D model", "A 3D model – pasted from Blend
         return render(if (v.bool("transparent")) Pixels(src.width, src.height) else src, src, mesh, v, seed)
     }
 
-    private fun render(ground: Pixels, picture: Pixels, mesh: Mesh, v: Values, seed: Long): Pixels {
+    /** [mesh] rendered over [ground]; [extraAlpha] (one per triangle) makes some of them fainter, e.g. trails. */
+    internal fun render(ground: Pixels, picture: Pixels, mesh: Mesh, v: Values, seed: Long, extraAlpha: DoubleArray? = null): Pixels {
         val w = ground.width
         val h = ground.height
         var k = (v["antialias"] + 1).coerceIn(1, 4)
@@ -545,8 +546,8 @@ object Model3D : Effect("model3d", "3D model", "A 3D model – pasted from Blend
         // every polygon's opacity; all solid: a z-buffer, otherwise laid over each other from back to front
         val opacity = v["opacity"] / 100.0
         val variation = v["opacityVariation"] / 100.0
-        val alphas = kotlin.random.Random(seed).let { r -> DoubleArray(tris) { opacity * (1 - variation * r.nextDouble()) } }
-        val seeThrough = opacity < 1 || variation > 0
+        val alphas = kotlin.random.Random(seed).let { r -> DoubleArray(tris) { opacity * (1 - variation * r.nextDouble()) * (extraAlpha?.getOrNull(it) ?: 1.0) } }
+        val seeThrough = opacity < 1 || variation > 0 || (extraAlpha != null && extraAlpha.any { it < 1 })
         val order = if (!seeThrough) (0 until tris).toList()
         else (0 until tris).sortedBy { t -> iz[t * 3] + iz[t * 3 + 1] + iz[t * 3 + 2] }
 

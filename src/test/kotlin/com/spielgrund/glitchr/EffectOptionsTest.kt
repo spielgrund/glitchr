@@ -2,7 +2,6 @@ package com.spielgrund.glitchr
 
 import com.spielgrund.glitchr.effects.BlockGlitch
 import com.spielgrund.glitchr.effects.Effect
-import com.spielgrund.glitchr.effects.JpegArtifacts
 import com.spielgrund.glitchr.effects.PixelBleed
 import com.spielgrund.glitchr.effects.PixelSort
 import com.spielgrund.glitchr.effects.Values
@@ -70,13 +69,5 @@ class EffectOptionsTest {
         assertFalse(median.data.contentEquals(src.data))
         ImageIO.write(median.toImage(), "png", File(outDir, "blocks-median.png"))
         ImageIO.write(run(BlockGlitch, "mode" to 6).toImage(), "png", File(outDir, "blocks-mixed.png"))
-    }
-
-    @Test
-    fun `jpeg options change the result`() {
-        val base = run(JpegArtifacts, "quality" to 20, "blocks" to 4)
-        assertFalse(base.data.contentEquals(run(JpegArtifacts, "quality" to 20, "blocks" to 4, "scaling" to 1).data), "Scale")
-        assertFalse(base.data.contentEquals(run(JpegArtifacts, "quality" to 20, "blocks" to 4, "fullChroma" to 1).data), "4:4:4")
-        assertFalse(base.data.contentEquals(run(JpegArtifacts, "quality" to 20, "blocks" to 4, "sharpen" to 150).data), "Sharpen")
     }
 }

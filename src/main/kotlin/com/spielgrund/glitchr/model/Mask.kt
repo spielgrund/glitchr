@@ -13,6 +13,9 @@ import kotlin.math.sqrt
 enum class MaskMode(val label: String) {
     OFF("None"), BRUSH("Brush / selection"), LINEAR("Linear gradient"), RADIAL("Radial gradient"),
 
+    /** Shapes drawn with Bézier curves, filled; they can cut holes, grow or shrink and have soft edges. */
+    BEZIER("Bezier curves"),
+
     /**
      * Only the mask noise: white (full effect) with noise specks on it – the more noise, the
      * more specks; scatter and streaks move and smear the noise itself.
@@ -97,6 +100,20 @@ class Mask {
     var radialCenter = RelPoint(0.5, 0.5)
         set(value) { field = value; touch() }
     var radialEdge = RelPoint(0.5, 0.05)
+        set(value) { field = value; touch() }
+
+    /** Bézier mode: the drawn paths, in order (a subtracting path cuts into those before it). */
+    var paths: List<BezierPath> = emptyList()
+        set(value) { field = value; touch() }
+
+    /** Bézier mode: the path and point being edited (-1 none) – not part of the mask's state or its undo. */
+    var selectedPath = -1
+    var selectedNode = -1
+
+    /** Bézier mode: soft edge (px) and growing (+) or shrinking (−) of the shapes (px). */
+    var feather = 0
+        set(value) { field = value; touch() }
+    var expand = 0
         set(value) { field = value; touch() }
 
     /** Painted mask values 0..255, row by row; null until the brush is first used. */
@@ -258,6 +275,7 @@ class Mask {
         return MaskMemento(
             mode, invert, linearStart, linearEnd, radialCenter, radialEdge,
             if (p == null) null else paintedCopy, paintedWidth, paintedHeight, hardEdge, threshold, breakup,
+            paths, feather, expand,
         )
     }
 
@@ -271,6 +289,9 @@ class Mask {
         hardEdge = m.hardEdge
         threshold = m.threshold
         breakup = m.breakup
+        paths = m.paths
+        feather = m.feather
+        expand = m.expand
         painted = m.painted?.copyOf()
         paintedWidth = m.paintedWidth
         paintedHeight = m.paintedHeight
@@ -290,6 +311,9 @@ class Mask {
         m.hardEdge = hardEdge
         m.threshold = threshold
         m.breakup = breakup
+        m.paths = paths
+        m.feather = feather
+        m.expand = expand
         m.painted = painted?.copyOf()
         m.paintedWidth = paintedWidth
         m.paintedHeight = paintedHeight
@@ -303,6 +327,7 @@ class Mask {
         mode, invert, handleA, handleB,
         painted.takeIf { mode == MaskMode.BRUSH }, paintedWidth, paintedHeight,
         if (hardEdge) threshold / 100f else null, breakup,
+        if (mode == MaskMode.BEZIER) paths else emptyList(), feather, expand,
     )
 
     private fun smooth(t: Float) = t * t * (3 - 2 * t)
@@ -322,6 +347,9 @@ data class MaskMemento(
     val hardEdge: Boolean = false,
     val threshold: Int = 50,
     val breakup: MaskBreakup = MaskBreakup(),
+    val paths: List<BezierPath> = emptyList(),
+    val feather: Int = 0,
+    val expand: Int = 0,
 )
 
 /** A piece of mask (0..255) covering [rect] of the image, e.g. a selection. */
@@ -384,8 +412,19 @@ class MaskShape(
     /** When set, values become 1 from this threshold on and 0 below (before inverting). */
     private val threshold: Float? = null,
     val breakup: MaskBreakup = MaskBreakup(),
+    private val paths: List<BezierPath> = emptyList(),
+    private val feather: Int = 0,
+    private val expand: Int = 0,
 ) {
     val isOff get() = mode == MaskMode.OFF
+
+    /** Bézier mode: the paths filled on a grid over the mask's rectangle of [sw] × [sh] canvas pixels. */
+    private fun bezierGrid(sw: Double, sh: Double): Triple<FloatArray, Int, Int> {
+        val (gw, gh) = BezierRaster.gridFor(sw, sh)
+        // soft edge and growing are in canvas pixels; the grid may be coarser
+        val k = gw / max(1.0, sw)
+        return Triple(BezierRaster.raster(paths, (feather * k).roundToInt(), (expand * k).roundToInt(), gw, gh), gw, gh)
+    }
 
     /**
      * This shape with its animated settings (see [AnimKeys.MASK]) at [frame], and a version
@@ -402,7 +441,7 @@ class MaskShape(
             scatter = num(AnimKeys.MASK_SCATTER, breakup.scatter.toDouble()).roundToInt().coerceAtLeast(0),
             seed = if (breakup.moving) seedAt(breakup.seed, frame) else breakup.seed,
         )
-        return MaskShape(mode, ni, na, nb, painted, paintedWidth, paintedHeight, nt, nr) to
+        return MaskShape(mode, ni, na, nb, painted, paintedWidth, paintedHeight, nt, nr, paths, feather, expand) to
             version * 1_000_003L + listOf(na, nb, nt, ni, nr).hashCode()
     }
 
@@ -429,6 +468,18 @@ class MaskShape(
                         val px = floor(local[0] * fx).toInt().coerceIn(0, paintedWidth - 1)
                         val py = floor(local[1] * fy).toInt().coerceIn(0, paintedHeight - 1)
                         out[x] = (painted[py * paintedWidth + px].toInt() and 0xFF) / 255f
+                    }
+                }
+            }
+            MaskMode.BEZIER -> {
+                if (sw <= 0 || sh <= 0) out.fill(0f, 0, width)
+                else {
+                    val (grid, gw, gh) = bezierGrid(sw, sh)
+                    for (x in 0 until width) {
+                        space.toLocal(x + 0.5, y + 0.5, local)
+                        val gx = floor(local[0] * gw / sw).toInt()
+                        val gy = floor(local[1] * gh / sh).toInt()
+                        out[x] = if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) 0f else grid[gy * gw + gx]
                     }
                 }
             }
@@ -533,6 +584,15 @@ class MaskShape(
                     val px = floor(lx * paintedWidth / sw).toInt().coerceIn(0, paintedWidth - 1)
                     val py = floor(ly * paintedHeight / sh).toInt().coerceIn(0, paintedHeight - 1)
                     (painted[py * paintedWidth + px].toInt() and 0xFF) / 255f
+                }
+            }
+            MaskMode.BEZIER -> {
+                if (sw <= 0 || sh <= 0) 0f
+                else {
+                    val (grid, gw, gh) = bezierGrid(sw, sh)
+                    val gx = floor(lx * gw / sw).toInt()
+                    val gy = floor(ly * gh / sh).toInt()
+                    if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) 0f else grid[gy * gw + gx]
                 }
             }
             MaskMode.LINEAR -> {

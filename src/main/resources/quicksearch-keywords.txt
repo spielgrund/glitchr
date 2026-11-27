@@ -27,6 +27,7 @@ generator trendwhore: y2k, 3d, chrome, abstract, shards, ribbons, wireframe, 200
 generator chromeshapes: y2k, chrome, metal, symbols, stars, hearts, flowers, glossy, metall
 generator noisesphere: sphere, ball, particles, filaments, burst, hairy, kugel, partikel
 generator model3d: 3d, obj, blender, mesh, object, model, torus, cube, skull, duck, würfel, ente, schädel
+generator model3danimated: 3d animated, animated, explode, polygons, normals, bpm, beat, oscillator, random, trail, pulse, shatter, 3d animiert, polygone, explodieren, beat, takt, schweif
 generator lightning: bolt, thunder, electric, storm, flash, blitz, gewitter, strom
 generator laserarray: laser, beams, rays, show, stage, concert, club, light show, fan, strahlen, laserstrahlen, bühne, lichtshow
 generator shaperain: shape rain, pixel rain, rain, falling, matrix, lines, streaks, particles, emitter, gravity, lifetime, oscillator, sine, saw, pulse, slant, drop shadow, retro, regen, fallen, pixelregen, linien, schatten
@@ -46,6 +47,8 @@ generator chaostype: typography, carson, grunge, text, letters, type, typo, schr
 generator fireworks: fireworks, firework, rocket, rockets, new year, silvester, celebration, explosion, sparks, peony, willow, chrysanthemum, feuerwerk, rakete, raketen, neujahr, böller, funken
 generator nebula: nebula, space, galaxy, gas, cloud, cosmos, stars, ray marching, volumetric, 3d, hubble, orion, nebel, weltraum, sternennebel, kosmos, sterne
 effect flag: flag, wave, flutter, wind, cloth, banner, fabric, flagge, fahne, wehen, flattern, stoff
+effect liquid: liquid, water, potion, flask, bottle, vessel, mana, health, hp, acid, lava, poison, bubbles, fill, fill level, orb, flüssigkeit, wasser, trank, flasche, gefäß, füllstand, blasen, säure, gift, lebensbalken
+effect puppet: puppet, puppet pin, pins, warp, bend, rig, pose, animate, mesh, character, puppe, marionette, pins setzen, verbiegen, verformen, animieren
 effect flatsphere: flat sphere, ball, bulge, lens, spherize, dome, circle, fan, kugel, flache kugel, wölbung, linse, kreis
 effect monsterwave: monster wave, wave, tsunami, curl, barrel, surf, ocean, tidal wave, welle, monsterwelle, riesenwelle, brandung, tunnel, wölben
 generator eclipse: eclipse, solar eclipse, sun, moon, corona, totality, diamond ring, annular, ring of fire, space, dark sun, dark souls, beam, strahl, sonnenfinsternis, finsternis, sonne, mond, korona
@@ -57,7 +60,8 @@ generator chars: text, letters, ascii, characters, type, schrift, buchstaben, ze
 effect pixelsort: sort, sorting, streaks, smear, sortieren, schlieren
 effect pixelbleed: bleed, drip, smear, run, verlaufen, schmieren
 effect pixelstretch: stretch, smear, drag, streak, ziehen, strecken
-effect jpeg: jpeg, compression, artifacts, blocks, kompression, artefakte
+effect depthsort: depth sort, pixelsort, pixelstretch, depth, 2.5d, z, zone, front to back, sort, stretch, tiefe, sortieren, strecken, vorne, hinten
+effect codec: codec, compression, jpg, jpeg, jpeg artifacts, artefakte, blocks, h264, h.264, video, mp4, jpeg 2000, wavelet, dxt, texture, gif, lzw, png, zip, deflate, rle, mp3, audio, generation loss, corrupt, broken, kompression, kaputt, datenfehler
 effect datamosh: mosh, compression, blocks, codec, glitch
 effect blocks: blocks, block glitch, shift, corrupt, blöcke, fehler
 effect bitcrush: bits, crush, posterize, quantize, lofi, bit
@@ -123,6 +127,7 @@ effect bubbles: bubbles, foam, circles, blasen, schaum
 effect diffgrowth: differential growth, coral, brain, maze, organic, koralle, labyrinth
 effect erosion: erosion, rain, landscape, terrain, water, regen, landschaft
 effect erosionfast: erosion, rivers, landscape, terrain, flüsse, landschaft
+effect erosionflow: erosion, flow, run down, melt, rivers, landscape, fliessen, herunterlaufen, schmelzen, flüsse
 effect inkfill: ink, reveal, blot, spread, fire, lightning, ice, tinte, aufdecken, fleck, enthüllen
 effect bleed: blood, bleed, drip, drips, gore, horror, blut, tropfen, bluten
 

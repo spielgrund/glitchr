@@ -50,11 +50,30 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
     )
 
 
-    override fun apply(src: Pixels, v: Values, seed: Long): Pixels {
+    /** The river network on a reduced grid: river strength 0..1, the smoothed downstream direction and the relief light. */
+    internal class RiverNet(
+        val gw: Int, val gh: Int, val sx: Double, val sy: Double,
+        private val river: FloatArray, private val dirX: FloatArray, private val dirY: FloatArray, private val shade: FloatArray,
+    ) {
+        /** These at picture position ([x], [y]) in pixels. */
+        fun river(x: Double, y: Double) = field(river, gw, gh, x / sx, y / sy)
+        fun dirX(x: Double, y: Double) = field(dirX, gw, gh, x / sx, y / sy)
+        fun dirY(x: Double, y: Double) = field(dirY, gw, gh, x / sx, y / sy)
+        fun shade(x: Double, y: Double) = field(shade, gw, gh, x / sx, y / sy)
+    }
+
+    /**
+     * Computes the river network of [src]. [flow] is the index of the flow direction choice,
+     * [angle] in degrees, [lightAngle] in degrees; [area] is needed for "Arrow direction".
+     */
+    internal fun network(
+        src: Pixels, flow: Int, angle: Double, relief: Int, generations: Int, strength: Int, terrain: Int,
+        density: Int, lightAngle: Double, detail: Int, area: ArrowArea?, seed: Long,
+    ): RiverNet {
         val w = src.width
         val h = src.height
         // the river network lives on a reduced grid
-        val scale = min(1.0, v["detail"].toDouble() / max(w, h))
+        val scale = min(1.0, detail.toDouble() / max(w, h))
         val gw = max(2, (w * scale).roundToInt())
         val gh = max(2, (h * scale).roundToInt())
         val sx = w.toDouble() / gw
@@ -63,7 +82,7 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
 
         // height: the brightness averaged over each grid cell
         var height = FloatArray(n)
-        val invert = v["flow"] == 1
+        val invert = flow == 1
         for (gy in 0 until gh) for (gx in 0 until gw) {
             val x0 = (gx * sx).toInt()
             val x1 = max(x0 + 1, ((gx + 1) * sx).toInt().coerceAtMost(w))
@@ -77,32 +96,30 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
             val l = (sum / ((x1 - x0) * (y1 - y0))).toFloat()
             height[gy * gw + gx] = if (invert) 1 - l else l
         }
-        val smooth = v["terrain"] * scale
+        val smooth = terrain * scale
         if (smooth >= 0.5) height = Blur.gauss(height, gw, gh, smooth)
-        val strokes = FlowStrokes.parse(v.text("strokes"))
-        val area = if (strokes.isEmpty()) null else ArrowArea(strokes, w, h, v["areaWidth"].toDouble())
-        if (v["flow"] == 3 && area != null) {
+        if (flow == 3 && area != null) {
             // downhill along the arrows: the further along its arrow, the lower
-            val relief = v["relief"] / 100f
+            val reliefK = relief / 100f
             val size = max(gw, gh).toDouble()
             for (i in 0 until n) {
                 val along = area.along((i % gw + 0.5) * sx, (i / gw + 0.5) * sy) / sx
-                height[i] = height[i] * relief - (2 * along / size).toFloat()
+                height[i] = height[i] * reliefK - (2 * along / size).toFloat()
             }
-        } else if (v["flow"] == 4) {
+        } else if (flow == 4) {
             // random hills and valleys; the picture's relief only bends the water
             val hills = com.spielgrund.glitchr.image.Noise(seed xor 0x51ED)
-            val relief = v["relief"] / 100f
+            val reliefK = relief / 100f
             val cell = 90.0 * max(gw, gh) / 512
-            for (i in 0 until n) height[i] = height[i] * relief + (0.6 * hills.fbm(i % gw / cell, i / gw / cell, 4)).toFloat()
-        } else if (v["flow"] >= 2) {
+            for (i in 0 until n) height[i] = height[i] * reliefK + (0.6 * hills.fbm(i % gw / cell, i / gw / cell, 4)).toFloat()
+        } else if (flow >= 2) {
             // tilted towards the angle; the picture's relief only bends the water
-            val a = Math.toRadians((v["angle"] / 100.0).toDouble())
-            val relief = v["relief"] / 100f
+            val a = Math.toRadians(angle)
+            val reliefK = relief / 100f
             val size = max(gw, gh).toDouble()
-            for (i in 0 until n) height[i] = height[i] * relief - (2 * ((i % gw) * cos(a) + (i / gw) * sin(a)) / size).toFloat()
+            for (i in 0 until n) height[i] = height[i] * reliefK - (2 * ((i % gw) * cos(a) + (i / gw) * sin(a)) / size).toFloat()
         }
-        if (v["flow"] >= 2) {
+        if (flow >= 2) {
             // a slightly uneven slope: on a perfectly even one every line would run down on its own,
             // with bumps the water gathers into channels
             val bumps = com.spielgrund.glitchr.image.Noise(seed)
@@ -114,7 +131,7 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
         val recv = IntArray(n)
         val order = IntArray(n)
         val water = FloatArray(n)
-        val k = v["strength"] / 100.0 * 0.004 / scale.coerceAtLeast(0.05)
+        val k = strength / 100.0 * 0.004 / scale.coerceAtLeast(0.05)
         fun route() {
             flood(height, gw, gh, recv, order)
             steepest(height, gw, gh, recv)
@@ -124,7 +141,7 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
                 if (recv[c] >= 0) water[recv[c]] += water[c]
             }
         }
-        repeat(v["generations"]) {
+        repeat(generations) {
             route()
             // implicit stream power erosion, from the outlets upwards: stable at any strength
             for (i in 0 until n) {
@@ -140,7 +157,7 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
 
         // fields for the full picture: river strength 0..1, downstream direction, light
         val maxWater = ln(water.max().toDouble().coerceAtLeast(2.0))
-        val threshold = 1 - v["density"] / 100.0
+        val threshold = 1 - density / 100.0
         val river = FloatArray(n) { i ->
             val t = ((ln(water[i].toDouble()) / maxWater - threshold) / 0.25).coerceIn(0.0, 1.0)
             (t * t * (3 - 2 * t)).toFloat()
@@ -159,21 +176,32 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
         // the eight neighbour directions smoothed into a flowing field
         dirX = Blur.gauss(dirX, gw, gh, 2.5)
         dirY = Blur.gauss(dirY, gw, gh, 2.5)
-        val lightAngle = Math.toRadians((v["lightAngle"] / 100.0).toDouble())
-        val lx = cos(lightAngle) * 0.7071
-        val ly = sin(lightAngle) * 0.7071
+        val la = Math.toRadians(lightAngle)
+        val lx = cos(la) * 0.7071
+        val ly = sin(la) * 0.7071
         val lz = 0.7071
-        val relief = 60.0
+        val bump = 60.0
         val shade = FloatArray(n) { i ->
             val x = i % gw
             val y = i / gw
-            val gx = (height[y * gw + min(gw - 1, x + 1)] - height[y * gw + max(0, x - 1)]) / 2.0 * relief
-            val gy = (height[min(gh - 1, y + 1) * gw + x] - height[max(0, y - 1) * gw + x]) / 2.0 * relief
+            val gx = (height[y * gw + min(gw - 1, x + 1)] - height[y * gw + max(0, x - 1)]) / 2.0 * bump
+            val gy = (height[min(gh - 1, y + 1) * gw + x] - height[max(0, y - 1) * gw + x]) / 2.0 * bump
             val len = sqrt(gx * gx + gy * gy + 1)
             // facing the light brighter, turned away darker; flat ground stays as it is
             (((-gx * lx - gy * ly + lz) / len - lz) * 2).toFloat()
         }
+        return RiverNet(gw, gh, sx, sy, river, dirX, dirY, shade)
+    }
 
+    override fun apply(src: Pixels, v: Values, seed: Long): Pixels {
+        val w = src.width
+        val h = src.height
+        val strokes = FlowStrokes.parse(v.text("strokes"))
+        val area = if (strokes.isEmpty()) null else ArrowArea(strokes, w, h, v["areaWidth"].toDouble())
+        val net = network(
+            src, v["flow"], v["angle"] / 100.0, v["relief"], v["generations"], v["strength"], v["terrain"],
+            v["density"], v["lightAngle"] / 100.0, v["detail"], area, seed,
+        )
         val streak = v["streak"].toDouble()
         val light = v["light"] / 100.0
         val rivers = v["rivers"]
@@ -182,9 +210,7 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
         val out = Pixels(w, h)
         parallelRows(h) { y ->
             for (x in 0 until w) {
-                val gx = (x + 0.5) / sx
-                val gy = (y + 0.5) / sy
-                val rv = field(river, gw, gh, gx, gy)
+                val rv = net.river(x + 0.5, y + 0.5)
                 // colors pulled downstream: the pixel collects what flows in from upstream
                 var r = 0.0
                 var g = 0.0
@@ -205,16 +231,16 @@ object ErosionFast : Effect("erosionfast", "Erosion Fast", "The picture as a lan
                     a += ca
                     weights += weight
                     if (taps > 1) {
-                        val qx = px / sx
-                        val qy = py / sy
-                        px -= field(dirX, gw, gh, qx, qy) * len / taps
-                        py -= field(dirY, gw, gh, qx, qy) * len / taps
+                        val ddx = net.dirX(px, py)
+                        val ddy = net.dirY(px, py)
+                        px -= ddx * len / taps
+                        py -= ddy * len / taps
                     }
                 }
                 if (a > 1e-9) { r /= a; g /= a; b /= a }
                 val alpha = a / weights
                 // relief light
-                val lit = 1 + light * field(shade, gw, gh, gx, gy)
+                val lit = 1 + light * net.shade(x + 0.5, y + 0.5)
                 r *= lit; g *= lit; b *= lit
                 // the rivers drawn in
                 val m = rv * riverStrength

@@ -679,7 +679,8 @@ class LayerEditor(private val layer: Layer, private val host: LayerEditorHost) :
                 // the mask takes it away; a noise mask starts white, not inverted. Between brush and
                 // gradients the user's choice stays.
                 when {
-                    mode == MaskMode.NOISE -> mask.invert = false
+                    // a noise mask starts white; curves show the effect inside the drawn shapes
+                    mode == MaskMode.NOISE || mode == MaskMode.BEZIER -> mask.invert = false
                     mask.mode == MaskMode.OFF || mask.mode == MaskMode.NOISE -> mask.invert = true
                 }
                 mask.mode = mode
@@ -694,6 +695,74 @@ class LayerEditor(private val layer: Layer, private val host: LayerEditorHost) :
             MaskMode.OFF -> form.full(hint("Without a mask the effect works on the whole picture. The mask noise sliders below start a noise mask."))
             MaskMode.NOISE -> form.full(hint("The mask starts white (full effect); “Mask noise” below scatters noise specks onto it, and scatter or streaks move and smear the noise itself."))
             MaskMode.BRUSH -> buildMaskTools()
+            MaskMode.BEZIER -> {
+                form.row("Feather", SliderField(0, 500, mask.feather, 0, " px", 0) { v ->
+                    if (v == mask.feather) return@SliderField
+                    mask.feather = v
+                    host.maskChanged()
+                }, "Softens the edge of the shapes")
+                form.row("Expand", SliderField(-300, 300, mask.expand, 0, " px", 0) { v ->
+                    if (v == mask.expand) return@SliderField
+                    mask.expand = v
+                    host.maskChanged()
+                }, "Grows the shapes (+) or shrinks them (−)")
+                val selected = mask.paths.getOrNull(mask.selectedPath)
+                form.full(JCheckBox("Cut a hole (subtract)", selected?.subtract == true).apply {
+                    isOpaque = false
+                    isEnabled = selected != null
+                    toolTipText = "The selected path cuts into the shapes drawn before it instead of adding to them"
+                    addActionListener {
+                        val paths = mask.paths.toMutableList()
+                        val p = paths.getOrNull(mask.selectedPath) ?: return@addActionListener
+                        paths[mask.selectedPath] = p.copy(subtract = isSelected)
+                        mask.paths = paths
+                        host.maskChanged()
+                    }
+                })
+                form.full(JPanel(FlowLayout(FlowLayout.LEFT, 4, 4)).apply {
+                    isOpaque = false
+                    add(JButton("Close path").apply {
+                        isEnabled = selected != null && !selected.closed && selected.nodes.size >= 3
+                        toolTipText = "Joins the end of the selected path to its start (or click its first point, or press Enter)"
+                        addActionListener {
+                            val paths = mask.paths.toMutableList()
+                            val p = paths.getOrNull(mask.selectedPath) ?: return@addActionListener
+                            paths[mask.selectedPath] = p.copy(closed = true)
+                            mask.paths = paths
+                            host.maskChanged()
+                            host.rebuildEditor()
+                        }
+                    })
+                    add(JButton("New path").apply {
+                        toolTipText = "The next click in the picture starts a new path"
+                        addActionListener { mask.selectedPath = -1; mask.selectedNode = -1; host.maskChanged(); host.rebuildEditor() }
+                    })
+                    add(JButton("Delete path").apply {
+                        isEnabled = selected != null
+                        addActionListener {
+                            mask.paths = mask.paths.filterIndexed { i, _ -> i != mask.selectedPath }
+                            mask.selectedPath = -1; mask.selectedNode = -1
+                            host.maskChanged()
+                            host.rebuildEditor()
+                        }
+                    })
+                    add(JButton("Delete all").apply {
+                        isEnabled = mask.paths.isNotEmpty()
+                        addActionListener {
+                            mask.paths = emptyList()
+                            mask.selectedPath = -1; mask.selectedNode = -1
+                            host.maskChanged()
+                            host.rebuildEditor()
+                        }
+                    })
+                })
+                form.full(hint(
+                    "${mask.paths.size} path(s). Click in the picture to set points – click and drag to pull out curve handles; " +
+                        "click the first point (or press Enter) to close the path. Drag points and handles to shape it, " +
+                        "Alt + drag a handle moves it alone, Alt + click a point switches corner ↔ smooth, right-click (or Delete) removes a point. " +
+                        "Escape or “New path” finishes the path; the next click starts another."
+                ))
+            }
             MaskMode.LINEAR, MaskMode.RADIAL -> {
                 // the two points as numbers too, so they can be animated
                 val radial = mask.mode == MaskMode.RADIAL

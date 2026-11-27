@@ -239,6 +239,26 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
     /** Called while the effect's handle is dragged; [finished] on mouse release. */
     var onHandleEdited: (finished: Boolean) -> Unit = {}
 
+    /** The layer's effect if its points [key] are being posed right now (see [com.spielgrund.glitchr.effects.PosablePoints]). */
+    private fun posing(l: Any?, key: String): com.spielgrund.glitchr.effects.PosablePoints? {
+        val effect = when (l) {
+            is EffectLayer -> l.effect
+            is com.spielgrund.glitchr.model.GeneratorLayer -> l.generator.effect
+            else -> null
+        } as? com.spielgrund.glitchr.effects.PosablePoints ?: return null
+        val p = l as? com.spielgrund.glitchr.model.ParamLayer ?: return null
+        return effect.takeIf { it.pointsKey == key && it.posing(p.values) }
+    }
+
+    /** The layer's points [key] where they are shown: their posed places while posing, else where they rest. */
+    private fun shownPoints(l: com.spielgrund.glitchr.model.ParamLayer, key: String): List<Point2D.Double> {
+        val points = com.spielgrund.glitchr.effects.PointList.parse(l.texts[key] ?: "")
+        val pose = posing(l, key) ?: return points
+        return points.mapIndexed { i, p ->
+            pose.offsetKeys(i)?.let { (kx, ky) -> Point2D.Double(p.x + (l.values[kx] ?: 0) / 10000.0, p.y + (l.values[ky] ?: 0) / 10000.0) } ?: p
+        }
+    }
+
     /** The flow strokes of the active layer, if it has some to draw (see [Param.Flow]). */
     // effects and generators (e.g. Tribal) can have drawn arrows
     private fun flowParam(l: Layer?): Param.Flow? {
@@ -308,6 +328,10 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner !is JTextComponent
             ) {
                 onCropFinish(e.keyCode == KeyEvent.VK_ENTER)
+                return@addKeyEventDispatcher true
+            }
+            // Bézier masks: Enter, Escape and Delete while the canvas has the focus
+            if (e.id == KeyEvent.KEY_PRESSED && KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner === this@GlitchCanvas && bezierKey(e.keyCode)) {
                 return@addKeyEventDispatcher true
             }
             // Ctrl or Alt pressed or let go: the brush circles show or hide at once
@@ -433,6 +457,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
         val mode = layer?.mask?.mode
         (layer as? ImageLayer)?.let { paintLayerFrame(g2, it) }
         if (editsMask && mode != null && mode.isGradient) paintGradientHandles(g2)
+        if (editsMask && mode == MaskMode.BEZIER) paintBezier(g2)
         if (editsMask && mode == MaskMode.BRUSH && brush.tool == MaskTool.BRUSH && !spaceDown) mouse?.let { paintBrushCursor(g2, it) }
         flowKey?.let { paintFlow(g2, it) }
         activeHandle?.let { paintHandle(g2, it) }
@@ -536,6 +561,191 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
         g.dispose()
     }
 
+    /** A point relative to the mask's rectangle on screen. */
+    private fun relScreen(x: Double, y: Double) = toScreen(RelPoint(x, y))
+
+    /** A Bézier path on screen (the mask's rectangle may be turned, so every control point is placed on its own). */
+    private fun bezierScreenPath(path: com.spielgrund.glitchr.model.BezierPath, close: Boolean): Path2D.Double {
+        val p = Path2D.Double()
+        val n = path.nodes
+        if (n.isEmpty()) return p
+        val first = relScreen(n[0].x, n[0].y)
+        p.moveTo(first.x, first.y)
+        fun seg(a: com.spielgrund.glitchr.model.BezierNode, b: com.spielgrund.glitchr.model.BezierNode) {
+            val c1 = relScreen(a.outX, a.outY); val c2 = relScreen(b.inX, b.inY); val e = relScreen(b.x, b.y)
+            p.curveTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y)
+        }
+        for (i in 1 until n.size) seg(n[i - 1], n[i])
+        if (close && n.size >= 2) { seg(n.last(), n[0]); p.closePath() }
+        return p
+    }
+
+    /** The Bézier paths: their outlines, their points (squares), and the handles of the path being edited. */
+    private fun paintBezier(g: Graphics2D) {
+        val mask = layer?.mask ?: return
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        mask.paths.forEachIndexed { pi, path ->
+            val selected = pi == mask.selectedPath
+            val shape = bezierScreenPath(path, path.closed)
+            g.stroke = BasicStroke(3f)
+            g.color = Color(0, 0, 0, 150)
+            g.draw(shape)
+            g.stroke = if (path.subtract) BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, floatArrayOf(5f, 4f), 0f) else BasicStroke(1.5f)
+            g.color = if (selected) Color(0xFF9A1F) else Color.WHITE
+            g.draw(shape)
+            // the handles of the path being edited
+            if (selected) for (n in path.nodes) {
+                if (n.isCorner) continue
+                val a = relScreen(n.x, n.y)
+                for ((hx, hy) in listOf(n.inX to n.inY, n.outX to n.outY)) {
+                    val hp = relScreen(hx, hy)
+                    g.stroke = BasicStroke(1f)
+                    g.color = Color(255, 255, 255, 200)
+                    g.draw(Line2D.Double(a, hp))
+                    g.color = Color(0, 0, 0, 170)
+                    g.fill(Ellipse2D.Double(hp.x - 4, hp.y - 4, 8.0, 8.0))
+                    g.color = Color.WHITE
+                    g.fill(Ellipse2D.Double(hp.x - 2.5, hp.y - 2.5, 5.0, 5.0))
+                }
+            }
+            path.nodes.forEachIndexed { ni, n ->
+                val a = relScreen(n.x, n.y)
+                val s = if (selected && ni == mask.selectedNode) 5.0 else 4.0
+                val r = java.awt.geom.Rectangle2D.Double(a.x - s, a.y - s, 2 * s, 2 * s)
+                g.color = Color(0, 0, 0, 180)
+                g.fill(java.awt.geom.Rectangle2D.Double(a.x - s - 1, a.y - s - 1, 2 * s + 2, 2 * s + 2))
+                g.color = when {
+                    selected && ni == mask.selectedNode -> Color(0xFF9A1F)
+                    selected -> Color.WHITE
+                    else -> Color(200, 200, 200)
+                }
+                g.fill(r)
+                // the start of an open path: a ring, click it to close the path
+                if (selected && ni == 0 && !path.closed && path.nodes.size >= 2) {
+                    g.stroke = BasicStroke(1.5f)
+                    g.color = Color(0xFF9A1F)
+                    g.draw(Ellipse2D.Double(a.x - 9, a.y - 9, 18.0, 18.0))
+                }
+            }
+        }
+    }
+
+    /** A Bézier mouse press: picks a handle or point, closes a path, or sets a new point. */
+    private fun bezierPress(e: MouseEvent) {
+        val mask = layer?.mask ?: return
+        val paths = mask.paths.toMutableList()
+        val rel = toRel(e.point)
+        fun near(x: Double, y: Double) = relScreen(x, y).distance(e.point.x.toDouble(), e.point.y.toDouble()) <= 7
+        // a handle of the path being edited
+        paths.getOrNull(mask.selectedPath)?.nodes?.forEachIndexed { ni, n ->
+            if (n.isCorner || !SwingUtilities.isLeftMouseButton(e)) return@forEachIndexed
+            if (near(n.outX, n.outY)) { mask.selectedNode = ni; drag = BezierHandle(mask.selectedPath, ni, true, !e.isAltDown); return }
+            if (near(n.inX, n.inY)) { mask.selectedNode = ni; drag = BezierHandle(mask.selectedPath, ni, false, !e.isAltDown); return }
+        }
+        // a point: delete (right), close the open path (its start), corner/smooth (Alt), or move it
+        for (pi in paths.indices.reversed()) {
+            val path = paths[pi]
+            val ni = path.nodes.indexOfFirst { near(it.x, it.y) }
+            if (ni < 0) continue
+            when {
+                SwingUtilities.isRightMouseButton(e) -> {
+                    val nodes = path.nodes.toMutableList().apply { removeAt(ni) }
+                    if (nodes.isEmpty()) { paths.removeAt(pi); mask.selectedPath = -1; mask.selectedNode = -1 }
+                    else { paths[pi] = path.copy(nodes = nodes, closed = path.closed && nodes.size >= 3); mask.selectedPath = pi; mask.selectedNode = min(ni, nodes.size - 1) }
+                }
+                pi == mask.selectedPath && ni == 0 && !path.closed && path.nodes.size >= 2 && SwingUtilities.isLeftMouseButton(e) && !e.isAltDown -> {
+                    paths[pi] = path.copy(closed = true)
+                    mask.selectedNode = 0
+                }
+                e.isAltDown -> {
+                    val n = path.nodes[ni]
+                    val nodes = path.nodes.toMutableList()
+                    nodes[ni] = if (!n.isCorner) com.spielgrund.glitchr.model.BezierNode(n.x, n.y) else {
+                        // smooth: handles along the line from the previous point to the next
+                        val prev = path.nodes[if (ni > 0) ni - 1 else path.nodes.size - 1]
+                        val next = path.nodes[(ni + 1) % path.nodes.size]
+                        val dx = (next.x - prev.x) / 4; val dy = (next.y - prev.y) / 4
+                        com.spielgrund.glitchr.model.BezierNode(n.x, n.y, n.x - dx, n.y - dy, n.x + dx, n.y + dy)
+                    }
+                    paths[pi] = path.copy(nodes = nodes)
+                    mask.selectedPath = pi; mask.selectedNode = ni
+                }
+                else -> {
+                    mask.selectedPath = pi; mask.selectedNode = ni
+                    drag = BezierMove(pi, ni, rel)
+                }
+            }
+            mask.paths = paths
+            refreshOverlay()
+            onMaskEdited()
+            return
+        }
+        if (!SwingUtilities.isLeftMouseButton(e)) return
+        // empty space: a new point at the end of the open path being edited, or the first of a new path
+        val node = com.spielgrund.glitchr.model.BezierNode(rel.x, rel.y)
+        val current = paths.getOrNull(mask.selectedPath)
+        if (current != null && !current.closed) {
+            paths[mask.selectedPath] = current.copy(nodes = current.nodes + node)
+        } else {
+            paths.add(com.spielgrund.glitchr.model.BezierPath(listOf(node)))
+            mask.selectedPath = paths.size - 1
+        }
+        mask.selectedNode = paths[mask.selectedPath].nodes.size - 1
+        mask.paths = paths
+        drag = BezierPull(mask.selectedPath, mask.selectedNode)
+        refreshOverlay()
+        onMaskEdited()
+    }
+
+    /** A Bézier drag: the point, handle or new handles follow the mouse. */
+    private fun bezierDrag(d: Drag, e: MouseEvent) {
+        val mask = layer?.mask ?: return
+        val paths = mask.paths.toMutableList()
+        val rel = toRel(e.point)
+        fun change(pi: Int, ni: Int, f: (com.spielgrund.glitchr.model.BezierNode) -> com.spielgrund.glitchr.model.BezierNode) {
+            val path = paths.getOrNull(pi) ?: return
+            if (ni !in path.nodes.indices) return
+            paths[pi] = path.copy(nodes = path.nodes.toMutableList().apply { this[ni] = f(this[ni]) })
+        }
+        when (d) {
+            is BezierMove -> { change(d.path, d.node) { it.moved(rel.x - d.last.x, rel.y - d.last.y) }; d.last = rel }
+            is BezierHandle -> change(d.path, d.node) { n ->
+                val mx = 2 * n.x - rel.x; val my = 2 * n.y - rel.y
+                if (d.out) n.copy(outX = rel.x, outY = rel.y, inX = if (d.mirror) mx else n.inX, inY = if (d.mirror) my else n.inY)
+                else n.copy(inX = rel.x, inY = rel.y, outX = if (d.mirror) mx else n.outX, outY = if (d.mirror) my else n.outY)
+            }
+            is BezierPull -> change(d.path, d.node) { n -> n.copy(outX = rel.x, outY = rel.y, inX = 2 * n.x - rel.x, inY = 2 * n.y - rel.y) }
+            else -> return
+        }
+        mask.paths = paths
+        refreshOverlay()
+        onMaskEdited()
+    }
+
+    /** Bézier keys: Enter closes the open path, Escape finishes it, Delete removes the selected point. */
+    private fun bezierKey(code: Int): Boolean {
+        val mask = layer?.mask ?: return false
+        if (!editsMask || mask.mode != MaskMode.BEZIER) return false
+        val paths = mask.paths.toMutableList()
+        val path = paths.getOrNull(mask.selectedPath)
+        when (code) {
+            KeyEvent.VK_ENTER -> { if (path == null) return false; if (path.nodes.size >= 3) paths[mask.selectedPath] = path.copy(closed = true) else { mask.selectedPath = -1; mask.selectedNode = -1 } }
+            KeyEvent.VK_ESCAPE -> { if (path == null) return false; mask.selectedPath = -1; mask.selectedNode = -1 }
+            KeyEvent.VK_DELETE, KeyEvent.VK_BACK_SPACE -> {
+                if (path == null || mask.selectedNode !in path.nodes.indices) return false
+                val nodes = path.nodes.toMutableList().apply { removeAt(mask.selectedNode) }
+                if (nodes.isEmpty()) { paths.removeAt(mask.selectedPath); mask.selectedPath = -1; mask.selectedNode = -1 }
+                else { paths[mask.selectedPath] = path.copy(nodes = nodes, closed = path.closed && nodes.size >= 3); mask.selectedNode = min(mask.selectedNode, nodes.size - 1) }
+            }
+            else -> return false
+        }
+        mask.paths = paths
+        refreshOverlay()
+        onMaskEdited()
+        repaint()
+        return true
+    }
+
     private fun paintGradientHandles(g: Graphics2D) {
         val mask = layer!!.mask
         val a = toScreen(mask.handleA)
@@ -565,8 +775,23 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
     private fun paintPoints(g: Graphics2D, key: String) {
         val img = image ?: return
         val l = layer as? com.spielgrund.glitchr.model.ParamLayer ?: return
-        val points = com.spielgrund.glitchr.effects.PointList.parse(l.texts[key] ?: "")
+        val points = shownPoints(l, key)
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        // posing: a thin line back to where each pin rests
+        if (posing(l, key) != null) {
+            val rest = com.spielgrund.glitchr.effects.PointList.parse(l.texts[key] ?: "")
+            rest.forEachIndexed { i, r ->
+                val p = points.getOrNull(i) ?: return@forEachIndexed
+                val rx = originX() + r.x * img.width * zoom; val ry = originY() + r.y * img.height * zoom
+                val px = originX() + p.x * img.width * zoom; val py = originY() + p.y * img.height * zoom
+                for ((color, width) in listOf(Color(0, 0, 0, 120) to 2.5f, Color(255, 255, 255, 170) to 1f)) {
+                    g.color = color
+                    g.stroke = BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, floatArrayOf(4f, 4f), 0f)
+                    g.draw(java.awt.geom.Line2D.Double(rx, ry, px, py))
+                    g.fill(Ellipse2D.Double(rx - 1.5, ry - 1.5, 3.0, 3.0))
+                }
+            }
+        }
         points.forEachIndexed { i, p ->
             val sx = originX() + p.x * img.width * zoom
             val sy = originY() + p.y * img.height * zoom
@@ -874,6 +1099,10 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
     /** Moving the effect's handle from [start] (canvas pixels), where it stood at ([x], [y]). */
     /** Moving the point [index] of the layer's points [key]. */
     private class MovePoint(val key: String, val index: Int) : Drag
+    /** Bézier: an anchor dragged (its handles along), a handle dragged ([mirror]: the other one opposite), or a new point's handles pulled out. */
+    private class BezierMove(val path: Int, val node: Int, var last: RelPoint) : Drag
+    private class BezierHandle(val path: Int, val node: Int, val out: Boolean, val mirror: Boolean) : Drag
+    private class BezierPull(val path: Int, val node: Int) : Drag
 
     private class MoveHandlePoint(val handle: com.spielgrund.glitchr.effects.CanvasHandle, val start: Point2D.Double, val x: Int, val y: Int) : Drag
 
@@ -971,6 +1200,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
             flowKey != null -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
             activeHandle != null -> Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
             mode == MaskMode.BRUSH -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
+            mode == MaskMode.BEZIER -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
             mode != null && mode.isGradient && p != null && handleAt(p) != null -> Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             mode != null && mode.isGradient -> Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
             else -> Cursor.getDefaultCursor()
@@ -1069,7 +1299,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                 val l = layer as? com.spielgrund.glitchr.model.ParamLayer ?: return@let
                 val img = image ?: return@let
                 if (!SwingUtilities.isLeftMouseButton(e) || e.isAltDown) return@let
-                val points = com.spielgrund.glitchr.effects.PointList.parse(l.texts[key] ?: "")
+                val points = shownPoints(l, key)
                 var nearest = -1
                 var best = 12.0
                 points.forEachIndexed { i, p ->
@@ -1078,6 +1308,10 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                 }
                 if (nearest >= 0) {
                     selectedPoint = nearest
+                    // posing: its sliders come up in the settings
+                    posing(l, key)?.pointChoiceKey?.let { choice ->
+                        if (posing(l, key)?.offsetKeys(nearest) != null && l.values[choice] != nearest) { l.values[choice] = nearest; onHandleEdited(true) }
+                    }
                     drag = MovePoint(key, nearest)
                     return
                 }
@@ -1124,6 +1358,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                         }
                     }
                 }
+                mask.mode == MaskMode.BEZIER -> bezierPress(e)
                 mask.mode.isGradient && SwingUtilities.isLeftMouseButton(e) -> {
                     val handle = handleAt(e.point)
                     if (handle == null) {
@@ -1191,6 +1426,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                     paintStroke(d.last, p, d.erase)
                     d.last = p
                 }
+                is BezierMove, is BezierHandle, is BezierPull -> bezierDrag(d, e)
                 is MoveHandle -> {
                     val mask = layer?.mask ?: return
                     if (d.first) mask.handleA = toRel(e.point) else mask.handleB = toRel(e.point)
@@ -1256,7 +1492,20 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
                     val img = image ?: return
                     val p = toImage(e.point)
                     val points = com.spielgrund.glitchr.effects.PointList.parse(l.texts[d.key] ?: "").toMutableList()
-                    if (d.index in points.indices) {
+                    // posing: the drag moves the pin's offset sliders, the resting place stays
+                    val pose = posing(l, d.key)
+                    val keys = pose?.offsetKeys(d.index)
+                    if (pose != null) {
+                        if (keys != null && d.index in points.indices) {
+                            fun limit(key: String, value: Double): Int {
+                                val s = l.params.firstOrNull { it.key == key } as? com.spielgrund.glitchr.effects.Param.Slider
+                                return value.roundToInt().coerceIn(s?.min ?: Int.MIN_VALUE, s?.max ?: Int.MAX_VALUE)
+                            }
+                            l.values[keys.first] = limit(keys.first, (p.x / img.width - points[d.index].x) * 10000)
+                            l.values[keys.second] = limit(keys.second, (p.y / img.height - points[d.index].y) * 10000)
+                            onHandleEdited(false)
+                        }
+                    } else if (d.index in points.indices) {
                         points[d.index] = Point2D.Double((p.x / img.width).coerceIn(-0.5, 1.5), (p.y / img.height).coerceIn(-0.5, 1.5))
                         l.texts[d.key] = com.spielgrund.glitchr.effects.PointList.format(points)
                         onHandleEdited(false)
@@ -1285,7 +1534,7 @@ class GlitchCanvas(private val brush: Brush) : JComponent(), Scrollable {
 
         override fun mouseReleased(e: MouseEvent) {
             val d = drag
-            val wasHandle = d is MoveHandle
+            val wasHandle = d is MoveHandle || d is BezierMove || d is BezierHandle || d is BezierPull
             drag = null
             if (d is MoveLayer || d is ScaleLayer || d is RotateLayer) onTransformEdited(true)
             if (d is FlowDraw) {

@@ -94,7 +94,7 @@ class OverhangTest {
             "slices" to mapOf("shift" to 60, "count" to 20),
             "blocks" to mapOf("shift" to 60, "count" to 60),
             "datamosh" to mapOf("frames" to 20, "speed" to 4),
-            "jpeg" to mapOf("quality" to 5, "blocks" to 4),
+            "codec" to mapOf("codec" to 0, "quality" to 5, "scale" to 4),
         )
         val dir = File("target/test-output").apply { mkdirs() }
         for ((id, values) in settings) {

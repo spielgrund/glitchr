@@ -186,6 +186,10 @@ object Generators {
             defaultBase = 0x15131C, withPosition = false,
         ),
         Generator(
+            "model3danimated", "3D animated", "The 3D model with its polygons coming loose and moving along their normals to the beat – the whole model or each polygon, by oscillator or at random, with trails", Model3DAnimated,
+            defaultBase = 0x15131C, withPosition = false,
+        ),
+        Generator(
             "lightning", "Lightning", "Lightning bolts from one or more points, in a direction or along drawn arrows – forking and glowing", Lightning,
             defaultBase = 0x05060F,
         ),
