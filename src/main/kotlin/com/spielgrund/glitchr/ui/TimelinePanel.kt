@@ -136,7 +136,7 @@ class TimelinePanel(private val host: TimelineHost) : JPanel(BorderLayout()) {
         controls.add(beatsButton)
         controls.add(snapButton)
         controls.add(button("Settings…", "Length, frame rate and tempo of the animation") { host.animationSettings() })
-        controls.add(button("Export…", "Save the animation as GIF, MP4 or PNG sequence (Ctrl+Shift+E)") { host.exportAnimation() })
+        controls.add(button("Export…", "Save the animation as GIF, MP4, WebM or PNG sequence (Ctrl+Shift+E)") { host.exportAnimation() })
 
         val empty = JPanel(FlowLayout(FlowLayout.LEFT, 10, 10)).apply {
             add(JLabel("No animation yet."))

@@ -1415,20 +1415,35 @@ class MainFrame : JFrame("GlitchR"), LayerEditorHost, TimelineHost {
                 "JCodec needs nothing installed, but its compression drifts the colors towards red and magenta" +
                 (ffmpegPath?.let { " · $it" } ?: "")
         }
+        val webmPath = com.spielgrund.glitchr.export.Ffmpeg.webmPath
+        val webmAlpha = javax.swing.JCheckBox("Keep transparency", prefs.getBoolean("animWebmAlpha", true)).apply {
+            toolTipText = "VP9 with an alpha channel: browsers, Premiere, Resolve, After Effects and OBS show the transparent parts as transparent. " +
+                "Off: transparent parts on the background color"
+        }
+        val webmQualities = listOf("Best (CRF 15)" to 15, "High (CRF 24)" to 24, "Balanced (CRF 32)" to 32, "Small (CRF 40)" to 40)
+        val webmQuality = javax.swing.JComboBox(webmQualities.map { it.first }.toTypedArray()).apply {
+            selectedIndex = webmQualities.indexOfFirst { it.second == prefs.getInt("animWebmCrf", 24) }.coerceAtLeast(0)
+            toolTipText = "VP9's constant quality: lower numbers look closer to the picture, higher ones make smaller files" +
+                (webmPath?.let { " · FFmpeg: $it" } ?: " · needs FFmpeg with VP9 (libvpx) on the PATH or in C:\\ffmpeg\\bin – not found")
+        }
         fun update() {
             val f = formatBox.selectedItem
-            backgroundBox.isEnabled = f != com.spielgrund.glitchr.export.AnimFormat.PNG
+            val webm = f == com.spielgrund.glitchr.export.AnimFormat.WEBM
+            backgroundBox.isEnabled = f != com.spielgrund.glitchr.export.AnimFormat.PNG && !(webm && webmAlpha.isSelected)
+            webmAlpha.isEnabled = webm
+            webmQuality.isEnabled = webm
             val gif = f == com.spielgrund.glitchr.export.AnimFormat.GIF
             dither.isEnabled = gif
             loop.isEnabled = gif
             colors.isEnabled = gif
             onlyChanges.isEnabled = gif
             tolerance.isEnabled = gif && onlyChanges.isSelected
-            levels.isEnabled = f == com.spielgrund.glitchr.export.AnimFormat.MP4
+            levels.isEnabled = f == com.spielgrund.glitchr.export.AnimFormat.MP4 || webm
             encoderBox.isEnabled = f == com.spielgrund.glitchr.export.AnimFormat.MP4 && ffmpegPath != null
         }
         formatBox.addActionListener { update() }
         onlyChanges.addActionListener { update() }
+        webmAlpha.addActionListener { update() }
         update()
         val form = JPanel(java.awt.GridBagLayout())
         val c = java.awt.GridBagConstraints().apply {
@@ -1437,10 +1452,10 @@ class MainFrame : JFrame("GlitchR"), LayerEditorHost, TimelineHost {
             fill = java.awt.GridBagConstraints.HORIZONTAL
         }
         val rows = listOf(
-            "Format" to formatBox, "Size" to sizeBox, "Background" to backgroundBox, "MP4 encoder" to encoderBox, "MP4 levels" to levels, "GIF colors" to colors, "Dithering" to dither,
+            "Format" to formatBox, "Size" to sizeBox, "Background" to backgroundBox, "MP4 encoder" to encoderBox, "Levels" to levels, "WebM quality" to webmQuality, "" to webmAlpha, "GIF colors" to colors, "Dithering" to dither,
             "" to onlyChanges, "Change tolerance" to tolerance, "" to loop,
             "" to JLabel("<html><span style='color:gray'>${t.frames} frames · ${t.fps} fps · ${timecode(t.frames, t.fps)}${if (t.beats) " · " + t.length() + " at " + bpmText(t.bpm) + " BPM" else ""}<br>" +
-                "Background: under transparent parts (GIF and MP4 have none; PNG keeps it)</span></html>"),
+                "Background: under transparent parts (GIF and MP4 have none; PNG and WebM keep it)</span></html>"),
         )
         for ((row, pair) in rows.withIndex()) {
             c.gridy = row
@@ -1452,6 +1467,13 @@ class MainFrame : JFrame("GlitchR"), LayerEditorHost, TimelineHost {
         val answer = JOptionPane.showConfirmDialog(this, form, "Export animation", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
         if (answer != JOptionPane.OK_OPTION) return null
         val format = formatBox.selectedItem as com.spielgrund.glitchr.export.AnimFormat
+        if (format == com.spielgrund.glitchr.export.AnimFormat.WEBM && webmPath == null) {
+            JOptionPane.showMessageDialog(
+                this, "WebM needs FFmpeg with VP9 (libvpx).\nInstall FFmpeg on the PATH or into C:\\ffmpeg\\bin and start GlitchR again.",
+                "Export animation", JOptionPane.WARNING_MESSAGE,
+            )
+            return null
+        }
         prefs.put("animFormat", format.name)
         prefs.putInt("animScale", scales[sizeBox.selectedIndex])
         prefs.putInt("animBackground", backgroundBox.selectedIndex)
@@ -1462,6 +1484,8 @@ class MainFrame : JFrame("GlitchR"), LayerEditorHost, TimelineHost {
         prefs.putBoolean("animLoop", loop.isSelected)
         prefs.putBoolean("animFullRange", levels.selectedIndex == 1)
         if (ffmpegPath != null) prefs.putBoolean("animFfmpeg", encoderBox.selectedIndex == 0)
+        prefs.putBoolean("animWebmAlpha", webmAlpha.isSelected)
+        prefs.putInt("animWebmCrf", webmQualities[webmQuality.selectedIndex].second)
         return com.spielgrund.glitchr.export.ExportSettings(
             format = format,
             scale = scales[sizeBox.selectedIndex] / 100.0,
@@ -1473,6 +1497,8 @@ class MainFrame : JFrame("GlitchR"), LayerEditorHost, TimelineHost {
             tolerance = tolerance.value as Int,
             fullRange = levels.selectedIndex == 1,
             ffmpeg = encoderBox.selectedIndex == 0,
+            webmAlpha = webmAlpha.isSelected,
+            webmCrf = webmQualities[webmQuality.selectedIndex].second,
         )
     }
 

@@ -369,9 +369,10 @@ Sliders store whole numbers, so a setting with a small range moves in visible st
 | --- | --- |
 | GIF | One palette of 256 colors for the whole animation (median cut over frames spread across it, so colors don't flicker), optional Floyd–Steinberg dithering, endless loop; delays in hundredths of a second, rounded so the total length stays right |
 | MP4 | H.264 via JCodec (pure Java, nothing to install); sides rounded up to even numbers. The colors are converted to Rec. 709 in the TV range (16–235) and the video is tagged as such, so players show it as in the preview. **MP4 levels: Full range (0–255)** for players that ignore the tag and show TV-range videos flat (VLC with hardware decoding). **MP4 encoder:** FFmpeg's x264 when FFmpeg is installed (on the PATH or in C:\ffmpeg\bin) – exact colors and much smaller files; otherwise JCodec, which needs nothing installed but drifts the colors towards red and magenta the more it compresses |
+| WebM | VP9 through FFmpeg (needs FFmpeg with libvpx, on the PATH or in C:\ffmpeg\bin); sides rounded up to even numbers, colors converted and tagged like the MP4 (Rec. 709, TV range or **Levels: Full range**). **Keep transparency:** VP9 with an alpha channel, which browsers, Premiere, Resolve, After Effects and OBS show as transparent – off, transparent parts lie on the background color. **WebM quality:** VP9's constant quality, Best (CRF 15) to Small (CRF 40) |
 | PNG sequence | `name_0001.png`, `name_0002.png` … with transparency, e.g. for After Effects, Premiere or ffmpeg |
 
-Size 100 %, 75 %, 50 %, 33 % or 25 %; GIF and MP4 put transparent parts on black or white. Frames already
+Size 100 %, 75 %, 50 %, 33 % or 25 %; GIF and MP4 (and WebM without transparency) put transparent parts on black or white. Frames already
 rendered for playback are reused; the export runs in the background and can be cancelled.
 
 ## Masks

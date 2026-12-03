@@ -124,6 +124,36 @@ class AnimationExportTest {
     }
 
     @Test
+    fun `a WebM keeps the transparency and the colors`() {
+        // only where FFmpeg with VP9 is installed
+        val exe = com.spielgrund.glitchr.export.Ffmpeg.webmPath ?: return
+        // a red square on transparency
+        val square = com.spielgrund.glitchr.image.Pixels(64, 48, IntArray(64 * 48) { i ->
+            val x = i % 64; val y = i / 64
+            if (x in 16 until 48 && y in 8 until 40) 0xFFE02020.toInt() else 0
+        })
+        val file = File(outDir, "square.webm")
+        file.delete()
+        val written = AnimationExport.export(5, 25, ExportSettings(AnimFormat.WEBM), file, { square }) { true }
+        assertEquals(file, written.single())
+        assertTrue(file.length() > 100, "${file.length()} bytes")
+        // decoded with libvpx (FFmpeg's own VP9 decoder drops the alpha): transparent outside, red inside
+        val p = ProcessBuilder(exe, "-hide_banner", "-loglevel", "error", "-c:v", "libvpx-vp9", "-i", file.path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-")
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val data = p.inputStream.readBytes()
+        p.waitFor()
+        assertEquals(64 * 48 * 4, data.size)
+        fun at(x: Int, y: Int, ch: Int) = data[(y * 64 + x) * 4 + ch].toInt() and 0xFF
+        assertTrue(at(2, 2, 3) < 10, "transparent corner: ${at(2, 2, 3)}")
+        assertTrue(at(32, 24, 3) > 245, "opaque middle: ${at(32, 24, 3)}")
+        assertTrue(at(32, 24, 0) > 200 && at(32, 24, 1) < 60, "red: ${at(32, 24, 0)}, ${at(32, 24, 1)}")
+        // without transparency: on the background
+        val flat = File(outDir, "square-flat.webm")
+        AnimationExport.export(5, 25, ExportSettings(AnimFormat.WEBM, webmAlpha = false, background = 0xFFFFFF), flat, { square }) { true }
+        assertTrue(flat.length() > 100)
+    }
+
+    @Test
     fun `a PNG sequence keeps transparency, scaled, and stops when cancelled`() {
         val file = File(outDir, "seq.png")
         val written = AnimationExport.export(10, 25, ExportSettings(AnimFormat.PNG, scale = 0.5), file, frames()) { it < 4 }

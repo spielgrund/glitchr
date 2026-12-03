@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 enum class AnimFormat(val label: String, val extension: String) {
     GIF("GIF", "gif"),
     MP4("MP4 (H.264)", "mp4"),
+    WEBM("WebM (VP9)", "webm"),
     PNG("PNG sequence", "png");
 
     override fun toString() = label
@@ -54,9 +55,13 @@ data class ExportSettings(
     val fullRange: Boolean = false,
     /** MP4: through FFmpeg's x264 when it is installed (exact colors, smaller files); otherwise JCodec. */
     val ffmpeg: Boolean = true,
+    /** WebM: keeps the transparency (VP9 with alpha) instead of putting it on [background]. */
+    val webmAlpha: Boolean = true,
+    /** WebM: VP9's quality, 0 (best) to 63; around 15–20 looks like the picture, 30 is a good balance, 40 and more small and soft. */
+    val webmCrf: Int = 24,
 )
 
-/** Writes rendered frames as GIF, MP4 or numbered PNGs. */
+/** Writes rendered frames as GIF, MP4, WebM or numbered PNGs. */
 object AnimationExport {
     /** Frames the GIF palette is built from, spread over the animation. */
     private const val PALETTE_SAMPLES = 8
@@ -73,6 +78,7 @@ object AnimationExport {
     ): List<File> = when (settings.format) {
         AnimFormat.GIF -> listOf(writeGif(frames, fps, settings, file, render, progress))
         AnimFormat.MP4 -> listOf(writeMp4(frames, fps, settings, file, render, progress))
+        AnimFormat.WEBM -> listOf(writeWebm(frames, fps, settings, file, render, progress))
         AnimFormat.PNG -> writePngs(frames, settings, file, render, progress)
     }
 
@@ -169,6 +175,35 @@ object AnimationExport {
             muxer.finish()
         } finally {
             channel.close()
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------ WebM
+
+    /**
+     * VP9 in WebM through FFmpeg (there is no Java encoder for it): the colors converted and tagged like
+     * the MP4's, and – unlike MP4 – the transparency kept if wanted, which browsers and most editors
+     * (Premiere, Resolve, After Effects, OBS) understand.
+     */
+    private fun writeWebm(frames: Int, fps: Int, s: ExportSettings, file: File, render: (Int) -> Pixels, progress: (Int) -> Boolean): File {
+        if (Ffmpeg.webmPath == null) {
+            throw java.io.IOException("WebM needs FFmpeg with VP9 (libvpx) – install FFmpeg on the PATH or into C:\\ffmpeg\\bin")
+        }
+        val out = withExtension(file, "webm")
+        var encoder: Ffmpeg.Encoder? = null
+        var done = false
+        try {
+            for (f in 0 until frames) {
+                val image = prepare(render(f), s.scale, if (s.webmAlpha) null else s.background, evenSize = true)
+                val e = encoder ?: Ffmpeg.Encoder(out, image.width, image.height, fps, s.fullRange, s.webmCrf, Ffmpeg.Kind.VP9, s.webmAlpha).also { encoder = it }
+                e.frame(image)
+                if (!progress(f + 1)) break
+            }
+            encoder?.finish()
+            done = true
+        } finally {
+            if (!done) encoder?.cancel()
         }
         return out
     }
