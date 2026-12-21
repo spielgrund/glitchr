@@ -21,38 +21,61 @@ enum class KeyState { NONE, ANIMATED, KEY }
 
 /**
  * Animation of one setting in the editor: a diamond before its label shows [state]
- * (◆ keyframe here, ◇ animated), clicking it calls [toggle], right-clicking the row opens [menu].
+ * (◆ keyframe here, ◇ animated, a faint ◇ not animated yet), clicking it calls [toggle],
+ * right-clicking the row opens [menu].
  */
 class AnimHook(val state: () -> KeyState, val toggle: () -> Unit, val menu: () -> javax.swing.JPopupMenu)
 
-/** The diamond before an animatable setting; [refresh] after the frame or the keyframes changed. */
-class KeyMarker(private val hook: AnimHook) : JLabel() {
+/**
+ * The diamond before an animatable setting; [refresh] after the frame or the keyframes changed.
+ * Not animated it is an empty grey outline, lit up under the mouse, so it shows where to click.
+ */
+class KeyMarker(private val hook: AnimHook) : JComponent() {
+    private var state = KeyState.NONE
+    private var hover = false
+
     init {
         preferredSize = Dimension(14, 14)
         minimumSize = preferredSize
-        horizontalAlignment = CENTER
-        foreground = javax.swing.UIManager.getColor("Component.accentColor") ?: java.awt.Color(0x4C9AFF)
         cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
         addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (SwingUtilities.isLeftMouseButton(e)) hook.toggle()
             }
+            override fun mouseEntered(e: MouseEvent) { hover = true; repaint() }
+            override fun mouseExited(e: MouseEvent) { hover = false; repaint() }
         })
         refresh()
     }
 
     fun refresh() {
-        val s = hook.state()
-        text = when (s) {
-            KeyState.NONE -> ""
-            KeyState.ANIMATED -> "◇"
-            KeyState.KEY -> "◆"
-        }
-        toolTipText = when (s) {
-            KeyState.NONE -> null
+        state = hook.state()
+        toolTipText = when (state) {
+            KeyState.NONE -> "Not animated – click: keyframe at this frame"
             KeyState.ANIMATED -> "Animated – click: keyframe at this frame"
             KeyState.KEY -> "Keyframe at this frame – click: remove it"
         }
+        repaint()
+    }
+
+    override fun paintComponent(g: java.awt.Graphics) {
+        val g2 = g.create() as java.awt.Graphics2D
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE)
+        val accent = javax.swing.UIManager.getColor("Component.accentColor") ?: java.awt.Color(0x4C9AFF)
+        val faint = javax.swing.UIManager.getColor("Label.disabledForeground") ?: java.awt.Color(0x808080)
+        val cx = width / 2.0
+        val cy = height / 2.0
+        val r = 4.5
+        val diamond = java.awt.geom.Path2D.Double().apply {
+            moveTo(cx, cy - r); lineTo(cx + r, cy); lineTo(cx, cy + r); lineTo(cx - r, cy); closePath()
+        }
+        when (state) {
+            KeyState.KEY -> { g2.color = accent; g2.fill(diamond); g2.draw(diamond) }
+            KeyState.ANIMATED -> { g2.color = accent; g2.stroke = java.awt.BasicStroke(1.5f); g2.draw(diamond) }
+            KeyState.NONE -> { g2.color = if (hover) accent else faint; g2.stroke = java.awt.BasicStroke(1f); g2.draw(diamond) }
+        }
+        g2.dispose()
     }
 }
 
